@@ -1,0 +1,6 @@
+Troisième Oreille — conversation vocale en continu (prototype)
+Ce dossier contient le serveur vocal. Voir le guide dans la conversation.
+Variables à définir sur l'hébergeur (jamais dans les fichiers) :
+  GRADIUM_API_KEY  = clé Gradium
+  LLM_API_KEY      = clé Anthropic
+Facultatif : LLM_MODEL (défaut claude-haiku-5-5), MAX_SESSION_S (240), MAX_CONCURRENT (5)

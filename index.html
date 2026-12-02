@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Conversation vocale — Troisième Oreille</title>
+<style>
+:root{--bg:#05060a;--fg:#eef0f5;--mu:#9aa3b5;--t:#2de2d0;--ln:rgba(255,255,255,.14)}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--fg);overflow:hidden}
+#st{position:fixed;inset:0;display:flex;flex-direction:column;background-size:cover;background-position:center;transition:background-image .4s}
+#st[data-k=vigneron]{background-image:linear-gradient(90deg,rgba(5,6,10,.7),rgba(5,6,10,.25) 70%,rgba(5,6,10,.15)),linear-gradient(rgba(5,6,10,.2),rgba(5,6,10,.6)),url(static/bg-vigneron.webp);background-position:85% center}
+#st[data-k=marie_antoinette]{background-image:linear-gradient(270deg,rgba(5,6,10,.7),rgba(5,6,10,.25) 70%,rgba(5,6,10,.15)),linear-gradient(rgba(5,6,10,.2),rgba(5,6,10,.6)),url(static/bg-marie_antoinette.webp);background-position:12% center}
+#st[data-k=phare]{background-image:linear-gradient(90deg,rgba(5,6,10,.7),rgba(5,6,10,.25) 70%,rgba(5,6,10,.15)),linear-gradient(rgba(5,6,10,.2),rgba(5,6,10,.6)),url(static/bg-phare.webp);background-position:90% center}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;padding:14px 16px 0}
+.tabs button{font:inherit;color:var(--mu);background:rgba(5,6,10,.5);border:1px solid var(--ln);border-radius:999px;padding:7px 14px;cursor:pointer;backdrop-filter:blur(6px)}
+.tabs button small{display:block;font-size:.7rem;opacity:.7}
+.tabs button[aria-selected=true]{color:var(--fg);border-color:var(--t);background:rgba(45,226,208,.14)}
+#tr{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:14px 16px}
+.m{max-width:min(78%,520px);padding:9px 13px;border-radius:14px;backdrop-filter:blur(8px);border:1px solid var(--ln)}
+.a{background:rgba(30,20,60,.55);align-self:flex-start}.u{background:rgba(255,255,255,.1);align-self:flex-end}
+.hint{color:var(--mu);font-size:.9rem;margin:auto 0}
+.bar{display:flex;align-items:center;gap:14px;padding:10px 16px 16px}
+#call{width:64px;height:64px;border-radius:50%;border:1px solid var(--ln);background:rgba(5,6,10,.65);color:var(--fg);display:grid;place-items:center;cursor:pointer;flex:none}
+#call.live{border-color:#ff6b6b;color:#ff6b6b;background:rgba(255,107,107,.15);animation:p 1.4s ease-in-out infinite}
+@keyframes p{50%{box-shadow:0 0 0 10px rgba(255,107,107,.12)}}
+#s{color:var(--mu);font-size:.95rem}#s.err{color:#ff8a8a}
+.note{font-size:.72rem;color:var(--mu);padding:0 16px 10px;opacity:.85}
+</style></head><body>
+<div id="st" data-k="vigneron">
+<div class="tabs" id="tabs" role="tablist" aria-label="Personnages"></div>
+<div id="tr" role="log" aria-live="polite"><div class="hint" id="hint">Appuyez sur le micro, puis parlez normalement. Vous pouvez interrompre le personnage à tout moment.</div></div>
+<div class="bar"><button id="call" type="button" aria-label="Démarrer la conversation"><svg id="ic" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><span id="s"></span></div>
+<div class="note">Personnages joués par une intelligence artificielle ; voix et images générées par IA. Les réponses peuvent contenir des erreurs. Conversation limitée à 4 minutes.</div>
+</div>
+<script src="static/js/opus-encoder.js"></script>
+<script src="static/js/audio-processor.js"></script>
+<script src="static/js/synced-audio-player.js"></script>
+<script>
+var CH=[["vigneron","Étienne","Vigneron en Champagne"],["marie_antoinette","Marie-Antoinette","Reine de France · Versailles"],["phare","Le phare","Ploumanac’h · Bretagne"]];
+var cur="vigneron",ws=null,player=null,live=false;
+var $=function(i){return document.getElementById(i)},st=$("st"),tr=$("tr"),call=$("call"),S=$("s");
+CH.forEach(function(c){var b=document.createElement("button");b.type="button";b.setAttribute("role","tab");b.dataset.k=c[0];b.innerHTML=c[1]+"<small>"+c[2]+"</small>";b.onclick=function(){pick(c[0])};$("tabs").appendChild(b)});
+function sel(){[].forEach.call($("tabs").children,function(b){b.setAttribute("aria-selected",b.dataset.k==cur)})}
+function status(t,e){S.textContent=t;S.className=e?"err":""}
+function pick(k){var was=live;end();cur=k;st.dataset.k=k;sel();tr.innerHTML='<div class="hint" id="hint">Appuyez sur le micro, puis parlez normalement. Vous pouvez interrompre le personnage à tout moment.</div>';if(was)start().catch(fail)}
+function fail(e){console.error(e);status("Microphone indisponible ou connexion impossible.",1);end(1)}
+var bub=null,lastUser=false;
+function addText(t,isUser){var h=$("hint");if(h)h.remove();if(!bub||lastUser!==isUser){bub=document.createElement("div");bub.className="m "+(isUser?"u":"a");tr.appendChild(bub);lastUser=isUser}bub.textContent+=t+" ";tr.scrollTop=tr.scrollHeight}
+async function start(){
+ if(live)return;status("Connexion…");bub=null;
+ var ac=await fetch("api/audio-config").then(function(r){return r.json()});
+ player=new SyncedAudioPlayer({basePath:"static/js",sampleRate:24000,pcmOutput:ac.pcm||false,echoCancellation:true,
+  onEncodedAudio:function(d){if(live&&ws&&ws.readyState===1)ws.send(d)},
+  onText:function(o){addText(o.text,o.isUser)}});
+ await player.start();
+ var p=location.protocol==="https:"?"wss:":"ws:",base=location.pathname.replace(/\/[^\/]*$/,"");
+ ws=new WebSocket(p+"//"+location.host+base+"/ws/chat");
+ ws.onopen=function(){ws.send(JSON.stringify({type:"start",character:cur,language:"fr"}));live=true;call.classList.add("live");call.setAttribute("aria-label","Arrêter la conversation");status("À l'écoute")};
+ ws.onmessage=function(e){player&&player.handleMessage(e.data)};
+ ws.onerror=function(){status("Erreur de connexion.",1)};
+ ws.onclose=function(e){if(live){status(e.code==1013?"Trop de monde pour le moment, réessayez dans un instant.":"Conversation terminée.");}end(1)};
+}
+function end(keep){live=false;try{if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:"stop"}))}catch(e){}try{ws&&ws.close()}catch(e){}ws=null;try{player&&player.stop()}catch(e){}player=null;call.classList.remove("live");call.setAttribute("aria-label","Démarrer la conversation");if(!keep)status("")}
+call.onclick=function(){if(live){end();return}start().catch(fail)};
+sel();
+</script></body></html>
